@@ -201,6 +201,8 @@ if __name__ == "__main__":
     save_path = 'logreg_params.pkl'
     params_dict['scaler'] = scaler
     if save_model:
+        # save the weights and params to files
         clfs_wieghts_df.to_csv('logreg_weights.csv', index=False)
+        # save the scaler and means to a pickle file
         with open(save_path, 'wb') as f:
             pkl.dump(params_dict, f)
