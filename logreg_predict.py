@@ -12,7 +12,6 @@ from sklearn.preprocessing import StandardScaler
 from logreg_train import load_data, preprocess_data, OneVsAllClassifier, log_reg
 
 
-
 # Load the trained model
 def load_params(model_path):
     try:

@@ -6,8 +6,10 @@ import argparse
 from sklearn.model_selection import train_test_split
 from sklearn.metrics import classification_report, confusion_matrix, roc_auc_score, accuracy_score
 from sklearn.preprocessing import LabelEncoder, StandardScaler, OneHotEncoder
-from describe import fn_describe
+from sklearn.utils import shuffle
+from data_analysis.describe import fn_describe
 import pickle as pkl
+from visualize import plot_auc
 
 
 def load_data(filename):
@@ -46,26 +48,29 @@ def preprocess_data(data, test=False, means=None):
 
 
 class OneVsAllClassifier():
-    def __init__(self, batch_size=128, lr=0.01, epochs=100, verbose=False):
+    def __init__(self, batch_size=128, lr=0.01, epochs=100, verbose=False, optimizer='mini_batch'):
         self.lr = lr
         self.epochs = epochs
         self.verbose = verbose
         self.batch_size = batch_size
+        self.optimizer = optimizer
         self.classifiers = {}
 
     def fit(self, X, y):
         classes = np.unique(y)
         clfs_wieghts = []
+        metrics_lists = {}
         for cl in classes:
             y_binary = (y == cl).astype(int)
-            model = log_reg(n_features=X.shape[1], batch_size=self.batch_size, lr=self.lr, epochs=self.epochs, verbose=self.verbose)
-            model.fit(X, y_binary)
+            model = log_reg(n_features=X.shape[1], batch_size=self.batch_size, lr=self.lr, epochs=self.epochs, verbose=self.verbose, optimizer=self.optimizer)
+            auc_list, loss_list = model.fit(X, y_binary)
+            metrics_lists[cl] = (auc_list, loss_list)
             clfs_wieghts.append(model.wieghts.flatten())
             self.classifiers[cl] = model
         houses = ['Gryffindor', 'Hufflepuff', 'Ravenclaw', 'Slytherin']
         dict_ = {houses[i]: clfs_wieghts[i] for i in range(len(houses))}
         wieghts_df = pd.DataFrame(dict_)
-        return wieghts_df
+        return wieghts_df, metrics_lists
 
 
     def predict(self, X):
@@ -100,11 +105,12 @@ class OneVsAllClassifier():
 
 class log_reg():
 
-    def __init__(self, n_features, batch_size=128, lr=0.01, epochs=1000, verbose=False):
+    def __init__(self, n_features, batch_size=128, lr=0.01, epochs=1000, verbose=False, optimizer='mini_batch'):
         self.lr = lr
         self.epochs = epochs
         self.verbose = verbose
         self.batch_size = batch_size
+        self.optimizer = optimizer
         limit = 1 / np.sqrt(n_features)
         self.wieghts = np.random.uniform(-limit, limit, (n_features, 1))
 
@@ -112,7 +118,7 @@ class log_reg():
         return 1 / (1 + np.exp(-z))
 
     def log_loss(self, t, y):
-        return - np.mean(t * np.log(y) + (1 - t) * np.log(1 - y))
+        return -np.mean(t * np.log(y) + (1 - t) * np.log(1 - y))
 
     def dloss_dw(self, t, y, x):
         d_loss = y - t
@@ -120,18 +126,29 @@ class log_reg():
 
     def fit(self, X, y):
         
+        if self.optimizer == 'sgd':
+            self.batch_size = 1
+        elif self.optimizer == 'batch':
+            self.batch_size = X.shape[0]
+        auc_list = []
+        loss_list = []
         for epoch in range(self.epochs):
+            X_shuffled, y_shuffled = shuffle(X, y, random_state=epoch)
             for i in range(0, X.shape[0], self.batch_size):
-                X_batch = X[i:i+self.batch_size]
-                y_batch = y[i:i+self.batch_size]
+                X_batch = X_shuffled[i:i+self.batch_size]
+                y_batch = y_shuffled[i:i+self.batch_size]
                 y_proba = self.predict_proba(X_batch)
                 gr = self.dloss_dw(y_batch, y_proba, X_batch)
                 self.wieghts -= self.lr * gr
 
             y_proba = self.predict_proba(X)
             auc = roc_auc_score(y, y_proba)
+            loss = self.log_loss(y, y_proba)
+            loss_list.append(loss)
+            auc_list.append(auc)
             if ((epoch + 1) % 10 == 0 or epoch == 0) and self.verbose:
                 print(f"Epoch {epoch+1}/{self.epochs}, AUC: {auc:.4f}")
+        return auc_list, loss_list
 
     def predict(self, X):
         p = self.predict_proba(X)
@@ -150,10 +167,18 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Train a logistic regression model on CSV data")
     parser.add_argument("filename", help="Path to the CSV file")
     parser.add_argument('--save_model', type=int, default=1, help="Flag to save the trained model")
+    parser.add_argument('--batch_size', type=int, default=128, help="Batch size for training")
+    parser.add_argument('--lr', type=float, default=0.01, help="Learning rate for training")
+    parser.add_argument('--epochs', type=int, default=100, help="Number of epochs for training")
+    parser.add_argument('--optimizer', type=str, default='sgd', choices=['sgd', 'mini_batch', 'batch'], help="Optimizer type for training")
 
     args = parser.parse_args()
     file_name = args.filename
     save_model = args.save_model
+    batch_size = args.batch_size
+    lr = args.lr
+    epochs = args.epochs
+    optimizer = args.optimizer
 
     # load data
     data = load_data(file_name)
@@ -174,8 +199,8 @@ if __name__ == "__main__":
     X_val = scaler.transform(X_val)
 
     # train logistic regression model
-    multi_clsf = OneVsAllClassifier(batch_size=128, lr=0.01, epochs=100)
-    clfs_wieghts_df = multi_clsf.fit(X_train, y_train)
+    multi_clsf = OneVsAllClassifier(batch_size=batch_size, lr=lr, epochs=epochs, verbose=True, optimizer=optimizer)
+    clfs_wieghts_df, metrics_lists = multi_clsf.fit(X_train, y_train)
 
     # make predictions
     y_proba = multi_clsf.predict_proba(X_val).reshape(-1, 1)
@@ -188,14 +213,14 @@ if __name__ == "__main__":
     # evaluate model
     accuracy = accuracy_score(y_val, y_pred)
     print(f"\nAccuracy: {accuracy:.4f}")
-
-    # print("Classification Report:")
-    # print(classification_report(y_val, y_pred))
     
     y_proba_all = multi_clsf.predict_proba_all(X_val)
     y_val = OneHotEncoder(sparse_output=False).fit_transform(y_val)
     auc = roc_auc_score(y_val, y_proba_all, multi_class='ovr')
     print(f'\nAUC: {auc}')
+
+    # visualize AUC over epochs for each class
+    plot_auc(metrics_lists)
 
     # save the trained model
     save_path = 'logreg_params.pkl'
@@ -206,3 +231,11 @@ if __name__ == "__main__":
         # save the scaler and means to a pickle file
         with open(save_path, 'wb') as f:
             pkl.dump(params_dict, f)
+
+
+# - nan
+# - dtype
+# - sgd
+# - mini-batch
+# - batch
+# - visualization

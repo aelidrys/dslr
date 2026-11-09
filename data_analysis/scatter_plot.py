@@ -21,7 +21,7 @@ def load_data(filename):
 
 # Find the correlation between two features
 def find_most_similar_pair(data):
-    courses = data.select_dtypes(include=[np.number]).columns
+    courses = data.select_dtypes(include=['float']).columns
     best = (None, None, 0.0)
     for i in range(len(courses)):
         for j in range(i + 1, len(courses)):
@@ -43,9 +43,9 @@ def create_scatter_plot(data):
         plt.scatter(subset[x_col], subset[y_col], c=color, alpha=0.6, s=20, label=house)
 
     plt.title(f"Scatter Plot: {x_col} vs {y_col}")
+    plt.legend(title="Hogwarts House", fontsize=12)
     plt.xlabel(x_col, fontsize=15)
     plt.ylabel(y_col, fontsize=15)
-    # increase font size
     plt.xticks(fontsize=15)
     plt.yticks(fontsize=15)
     plt.show()

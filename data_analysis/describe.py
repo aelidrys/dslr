@@ -55,7 +55,7 @@ def fn_describe(data):
             mean = sum([n_data[col][i] for i in range(n_data[col].size) if not math.isnan(n_data[col][i])]) / count
             min = math.inf 
             max = -math.inf
-            std = 0
+            std = 0 # std = sqrt(sum((x - mean)^2) / (n-1))
             for i in range(n_data[col].size):
                 if not math.isnan(n_data[col][i]):
                     if n_data[col][i] < min:
