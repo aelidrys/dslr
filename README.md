@@ -184,7 +184,7 @@ your own conclusions and add your plots here.
 
 ## Results
 
-- Accuracy on the test set: **XX %** (the project requires at least 98 %)
+- Accuracy on the test set: **20%** (the project requires at least 98 %)
 - Hyperparameters: learning rate = `…`, iterations = `…`
 - Optimizer: batch gradient descent _(or stochastic / mini-batch, see bonus)_
 
